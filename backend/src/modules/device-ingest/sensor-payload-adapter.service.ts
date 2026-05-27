@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 type EventChainingSensorKey = 'moisture' | 'light' | 'humidity' | 'temperature';
 
 @Injectable()
-export class MqttSensorPayloadAdapterService {
+export class SensorPayloadAdapterService {
   private readonly sensorAliasMap = new Map<string, EventChainingSensorKey>([
     ['air_humidity', 'humidity'],
     ['soil_moisture', 'moisture'],

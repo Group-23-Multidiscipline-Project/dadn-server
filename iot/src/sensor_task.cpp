@@ -6,7 +6,7 @@
 #include "pump_relay.h"
 #include "lcd_display.h"
 #include "globals.h"
-#include "mqtt_task.h"
+#include "serial_gateway_task.h"
 
 void TaskReadSensors(void *pvParameters) {
   dht20_init();

@@ -18,18 +18,19 @@ export class ConfigService {
     return this.get('PORT') ?? 3000;
   }
 
-  get mqtt() {
-    return {
-      mqttHost: this.get('MQTT_HOST') ?? 'localhost',
-      mqttPort: this.get('MQTT_PORT') ?? 8883,
-      hivemqUsername: this.get('HIVEMQ_USERNAME') ?? '',
-      hivemqPassword: this.get('HIVEMQ_PASSWORD') ?? '',
-    };
-  }
-
   get databaseConfig() {
     return {
       mongoUri: this.get('MONGO_URI'),
+    };
+  }
+
+  get webTransport() {
+    return {
+      enabled: this.get('WEBTRANSPORT_ENABLED') ?? false,
+      host: this.get('WEBTRANSPORT_HOST') ?? '0.0.0.0',
+      port: this.get('WEBTRANSPORT_PORT') ?? 4433,
+      certPath: this.get('WEBTRANSPORT_CERT_PATH') ?? './certs/localhost.crt',
+      keyPath: this.get('WEBTRANSPORT_KEY_PATH') ?? './certs/localhost.key',
     };
   }
 }

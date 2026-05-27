@@ -7,7 +7,6 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'crypto';
 import { Model } from 'mongoose';
-import { connect, IClientOptions, MqttClient } from 'mqtt';
 import { EventBusService } from '../event-bus/event-bus.service';
 import { ChainEventRecord } from '../event-bus/event-bus.types';
 import { SystemLogsService } from '../system-logs/system-logs.service';
@@ -19,7 +18,7 @@ import {
 } from '../../schemas/device-state.schema';
 import { EventLog, EventLogDocument } from '../../schemas/event-log.schema';
 import { EventChainingGateway } from './event-chaining.gateway';
-import { ConfigService } from '../config/config.service';
+import { DeviceCommandService } from '../device-transport/device-command.service';
 import {
   CHAIN_EVENT_TYPES,
   MONITOR_LIGHT_THRESHOLD,
@@ -36,18 +35,13 @@ import {
 @Injectable()
 export class EventChainingService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EventChainingService.name);
-  private readonly mqttTopicBase = process.env.MQTT_TOPIC_BASE ?? 'yolofarm';
-  private readonly mqttCommandQos = this.resolveMqttQos(
-    process.env.MQTT_COMMAND_QOS,
-  );
   private readonly unregisterHandlers: Array<() => void> = [];
-  private mqttCommandClient: MqttClient | null = null;
 
   constructor(
     private readonly eventBusService: EventBusService,
     private readonly systemLogsService: SystemLogsService,
     private readonly eventChainingGateway: EventChainingGateway,
-    private readonly configService: ConfigService,
+    private readonly deviceCommandService: DeviceCommandService,
 
     @InjectModel(DeviceState.name)
     private readonly deviceStateModel: Model<DeviceStateDocument>,
@@ -57,8 +51,6 @@ export class EventChainingService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    this.initMqttCommandPublisher();
-
     CHAIN_EVENT_TYPES.forEach((eventType) => {
       const unregister = this.eventBusService.on(
         eventType,
@@ -73,11 +65,6 @@ export class EventChainingService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy(): void {
     this.unregisterHandlers.forEach((unregister) => unregister());
     this.unregisterHandlers.length = 0;
-
-    if (this.mqttCommandClient) {
-      this.mqttCommandClient.end(true);
-      this.mqttCommandClient = null;
-    }
   }
 
   async processSensorData(payload: SensorDataPayload) {
@@ -439,7 +426,7 @@ export class EventChainingService implements OnModuleInit, OnModuleDestroy {
         },
       });
 
-      this.publishActuatorCommand({
+      void this.deviceCommandService.sendControlCommand({
         traceId: input.traceId,
         deviceId: input.deviceId,
         action: input.action,
@@ -449,7 +436,7 @@ export class EventChainingService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (input.action === 'recover') {
-      this.publishRecoverCommand({
+      void this.deviceCommandService.sendControlCommand({
         traceId: input.traceId,
         deviceId: input.deviceId,
         action: input.action,
@@ -504,125 +491,5 @@ export class EventChainingService implements OnModuleInit, OnModuleDestroy {
     },
   ) {
     this.eventBusService.emit(eventType, payload);
-  }
-
-  private initMqttCommandPublisher() {
-    if (this.mqttCommandClient) {
-      return;
-    }
-
-    const mqttOptions: IClientOptions = {
-      host: this.configService.mqtt.mqttHost,
-      port: this.configService.mqtt.mqttPort,
-      protocol: 'mqtts',
-      username: this.configService.mqtt.hivemqUsername,
-      password: this.configService.mqtt.hivemqPassword,
-    };
-
-    this.mqttCommandClient = connect(mqttOptions);
-
-    this.mqttCommandClient.on('connect', () => {
-      this.logger.log(
-        `MQTT actuator publisher connected (Host ${this.configService.mqtt.mqttHost}) qos=${this.mqttCommandQos}`,
-      );
-    });
-
-    this.mqttCommandClient.on('error', (error) => {
-      this.logger.error(
-        `MQTT actuator publisher error: ${error.message}`,
-        error.stack,
-      );
-    });
-  }
-
-  private publishActuatorCommand(input: {
-    traceId: string;
-    deviceId: string;
-    action: 'start_pump' | 'stop_pump';
-    durationSeconds: number;
-    now: Date;
-  }) {
-    const topic = `${this.mqttTopicBase}/${input.deviceId}/control/irrigation`;
-    const payload = JSON.stringify({
-      traceId: input.traceId,
-      action: input.action,
-      status: input.action === 'start_pump' ? 'pending_on' : 'pending_off',
-      shouldIrrigate: input.action === 'start_pump',
-      durationSeconds: input.durationSeconds,
-      timestamp: input.now.toISOString(),
-    });
-
-    if (!this.mqttCommandClient) {
-      this.logger.warn(
-        `MQTT actuator publisher is not initialized, skip publish topic=${topic}`,
-      );
-      return;
-    }
-
-    this.mqttCommandClient.publish(
-      topic,
-      payload,
-      { qos: this.mqttCommandQos },
-      (error?: Error) => {
-        if (error) {
-          this.logger.error(
-            `Failed to publish actuator command topic=${topic}: ${error.message}`,
-            error.stack,
-          );
-          return;
-        }
-
-        this.logger.log(`Published actuator command topic=${topic} ${payload}`);
-      },
-    );
-  }
-
-  private publishRecoverCommand(input: {
-    traceId: string;
-    deviceId: string;
-    action: 'recover';
-    durationSeconds: number;
-    now: Date;
-  }) {
-    const topic = `${this.mqttTopicBase}/${input.deviceId}/control/irrigation`;
-    const payload = JSON.stringify({
-      traceId: input.traceId,
-      action: input.action,
-      durationSeconds: input.durationSeconds,
-      timestamp: input.now.toISOString(),
-    });
-
-    if (!this.mqttCommandClient) {
-      this.logger.warn(
-        `MQTT actuator publisher is not initialized, skip publish topic=${topic}`,
-      );
-      return;
-    }
-
-    this.mqttCommandClient.publish(
-      topic,
-      payload,
-      { qos: this.mqttCommandQos },
-      (error?: Error) => {
-        if (error) {
-          this.logger.error(
-            `Failed to publish actuator command topic=${topic}: ${error.message}`,
-            error.stack,
-          );
-          return;
-        }
-
-        this.logger.log(`Published actuator command topic=${topic} ${payload}`);
-      },
-    );
-  }
-
-  private resolveMqttQos(rawQos?: string) {
-    const parsed = Number(rawQos ?? '1');
-    if (parsed === 0 || parsed === 1 || parsed === 2) {
-      return parsed;
-    }
-
-    return 1;
   }
 }

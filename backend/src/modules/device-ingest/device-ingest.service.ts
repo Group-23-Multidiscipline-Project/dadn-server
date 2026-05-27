@@ -1,5 +1,4 @@
 import { Injectable, Logger, LogLevel } from '@nestjs/common';
-import { MqttContext } from '@nestjs/microservices';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { IrrigationStatusQueryDto } from './dto/irrigation-status-query.dto';
@@ -14,7 +13,10 @@ import {
   SensorReading,
   SensorReadingDocument,
 } from './schemas/sensor-reading.schema';
-import { MqttSystemLogDocument } from './schemas/system-log.schema';
+import {
+  DeviceSystemLog,
+  DeviceSystemLogDocument,
+} from './schemas/system-log.schema';
 import {
   coerceBoolean,
   coerceNumber,
@@ -22,20 +24,23 @@ import {
   normalizePayload,
   resolveTimestamp,
 } from 'src/shared/utils/helpers';
-import { MqttSensorPayloadAdapterService } from './mqtt-sensor-payload-adapter.service';
+import { SensorPayloadAdapterService } from './sensor-payload-adapter.service';
 import { IrrigationPayloadDto } from './dto/irrigation.dto';
 import { ConfirmPayloadDto } from './dto/confirm-watered.dto';
 
 @Injectable()
-export class MqttService {
-  private readonly logger = new Logger(MqttService.name);
+export class DeviceIngestService {
+  private readonly logger = new Logger(DeviceIngestService.name);
 
-  private readonly sensorTopicRegex = /^yolofarm\/([^/]+)\/sensors\/([^/]+)$/;
-  private readonly confirmTopicRegex = /^yolofarm\/([^/]+)\/sensors\/confirm$/;
+  private readonly sensorTopicRegex =
+    /^webtransport\/([^/]+)\/sensors\/([^/]+)$/;
+  private readonly confirmTopicRegex =
+    /^webtransport\/([^/]+)\/sensors\/confirm$/;
   private readonly irrigationTopicRegex =
-    /^yolofarm\/([^/]+)\/(control|status)\/irrigation$/;
+    /^webtransport\/([^/]+)\/(control|status)\/irrigation$/;
 
-  private readonly mqttDebug = (process.env.MQTT_DEBUG ?? 'true') === 'true';
+  private readonly ingestDebug =
+    (process.env.DEVICE_INGEST_DEBUG ?? 'true') === 'true';
   private readonly latestSensorByNode = new Map<
     string,
     { moisture?: number; light?: number }
@@ -46,28 +51,52 @@ export class MqttService {
     private readonly sensorReadingModel: Model<SensorReadingDocument>,
     @InjectModel(IrrigationEvent.name)
     private readonly irrigationEventModel: Model<IrrigationEventDocument>,
-    @InjectModel('MqttSystemLog')
-    private readonly systemLogModel: Model<MqttSystemLogDocument>,
+    @InjectModel(DeviceSystemLog.name)
+    private readonly systemLogModel: Model<DeviceSystemLogDocument>,
     private readonly eventChainingService: EventChainingService,
-    private readonly mqttSensorPayloadAdapterService: MqttSensorPayloadAdapterService,
+    private readonly sensorPayloadAdapterService: SensorPayloadAdapterService,
   ) {}
 
-  async handleIncomingMessage(
-    payload: unknown,
-    context: MqttContext,
-  ): Promise<void> {
-    const topic = context.getTopic();
-    if (!topic) {
-      this.debugLog('[MQTT] Received message without topic', { payload });
-      return;
+  async handleIncomingTopic(topic: string, payload: unknown): Promise<void> {
+    this.debugLog('[INGEST] Incoming topic message', { topic, payload });
+    await this.routeIncomingTopic(topic, payload);
+  }
+
+  async handleTransportTelemetry(payload: {
+    deviceId: string;
+    moisture?: number;
+    soilMoisture?: number;
+    light?: number;
+    timestamp?: string;
+  }): Promise<void> {
+    const timestamp = payload.timestamp ?? new Date().toISOString();
+    const moisture = coerceNumber(payload.moisture ?? payload.soilMoisture);
+    const light = coerceNumber(payload.light);
+
+    if (moisture !== null) {
+      await this.handleSensorTopic(
+        `webtransport/${payload.deviceId}/sensors/soil_moisture`,
+        { value: moisture, timestamp },
+      );
     }
 
-    this.debugLog('[MQTT] Incoming message', {
-      topic,
-      payload,
-    });
+    if (light !== null) {
+      await this.handleSensorTopic(
+        `webtransport/${payload.deviceId}/sensors/light`,
+        { value: light, timestamp },
+      );
+    }
+  }
 
-    await this.routeIncomingTopic(topic, payload);
+  async handleTransportAck(payload: {
+    deviceId: string;
+    state?: string;
+    status?: string;
+  }): Promise<void> {
+    await this.eventChainingService.confirmWatering({
+      deviceId: payload.deviceId,
+      state: payload.state ?? payload.status ?? 'WATERING done',
+    });
   }
 
   async getSensorHistory(query: SensorHistoryQueryDto) {
@@ -79,7 +108,7 @@ export class MqttService {
 
     if (query.sensor) {
       const normalizedSensor =
-        this.mqttSensorPayloadAdapterService.normalizeSensorKey(query.sensor);
+        this.sensorPayloadAdapterService.normalizeSensorKey(query.sensor);
       filter['meta.sensor'] =
         normalizedSensor === query.sensor
           ? normalizedSensor
@@ -138,24 +167,24 @@ export class MqttService {
     payload: unknown,
   ): Promise<void> {
     if (this.confirmTopicRegex.test(topic)) {
-      this.debugLog('[MQTT] Routed to confirmation handler', { topic });
+      this.debugLog('[INGEST] Routed to confirmation handler', { topic });
       await this.handleConfirmTopic(topic, payload as ConfirmPayloadDto);
       return;
     }
 
     if (this.irrigationTopicRegex.test(topic)) {
-      this.debugLog('[MQTT] Routed to irrigation handler', { topic });
+      this.debugLog('[INGEST] Routed to irrigation handler', { topic });
       await this.handleIrrigationTopic(topic, payload as IrrigationPayloadDto);
       return;
     }
 
     if (this.sensorTopicRegex.test(topic)) {
-      this.debugLog('[MQTT] Routed to sensor handler', { topic });
+      this.debugLog('[INGEST] Routed to sensor handler', { topic });
       await this.handleSensorTopic(topic, payload);
       return;
     }
 
-    this.debugLog('[MQTT] Topic ignored (regex not matched)', { topic });
+    this.debugLog('[INGEST] Topic ignored (regex not matched)', { topic });
     this.logger.debug(`Ignored topic: ${topic}`);
   }
 
@@ -170,10 +199,10 @@ export class MqttService {
 
     const [, nodeId, sensor] = match;
     const normalizedSensor =
-      this.mqttSensorPayloadAdapterService.normalizeSensorKey(sensor);
+      this.sensorPayloadAdapterService.normalizeSensorKey(sensor);
     const normalizedPayload = normalizePayload(payload);
 
-    this.debugLog('[MQTT] Sensor topic parsed', {
+    this.debugLog('[INGEST] Sensor topic parsed', {
       topic,
       nodeId,
       sensor,
@@ -182,7 +211,7 @@ export class MqttService {
     });
 
     if (!normalizedPayload) {
-      this.debugLog('[MQTT] Invalid payload: not a JSON object', {
+      this.debugLog('[INGEST] Invalid payload: not a JSON object', {
         topic,
         payload,
       });
@@ -196,7 +225,7 @@ export class MqttService {
 
     const value = coerceNumber(normalizedPayload.value);
     if (value === null) {
-      this.debugLog('[MQTT] Invalid payload: value is missing/not numeric', {
+      this.debugLog('[INGEST] Invalid payload: value is missing/not numeric', {
         topic,
         normalizedPayload,
       });
@@ -211,7 +240,7 @@ export class MqttService {
 
     const timestamp = resolveTimestamp(normalizedPayload.timestamp);
     if (!timestamp) {
-      this.debugLog('[MQTT] Invalid payload: timestamp invalid', {
+      this.debugLog('[INGEST] Invalid payload: timestamp invalid', {
         topic,
         normalizedPayload,
       });
@@ -250,7 +279,7 @@ export class MqttService {
     timestamp: Date,
     normalizedPayload: Record<string, unknown>,
   ): Promise<void> {
-    this.debugLog('[MQTT] Saving sensor reading to MongoDB', {
+    this.debugLog('[INGEST] Saving sensor reading to MongoDB', {
       topic,
       nodeId,
       sensor,
@@ -263,10 +292,7 @@ export class MqttService {
       const createdReading = await this.sensorReadingModel.create({
         topic,
         value,
-        ...this.mqttSensorPayloadAdapterService.mapValueToReading(
-          sensor,
-          value,
-        ),
+        ...this.sensorPayloadAdapterService.mapValueToReading(sensor, value),
         timestamp,
         meta: {
           farmId: 'yolofarm',
@@ -280,7 +306,7 @@ export class MqttService {
         },
       });
 
-      this.debugLog('[MQTT] Saved sensor reading', {
+      this.debugLog('[INGEST] Saved sensor reading', {
         id: createdReading?._id?.toString(),
         topic,
         value,
@@ -288,7 +314,7 @@ export class MqttService {
     } catch (error) {
       const reason =
         error instanceof Error ? error.message : 'Unknown MongoDB error';
-      this.debugLog('[MQTT] Failed to save sensor reading', {
+      this.debugLog('[INGEST] Failed to save sensor reading', {
         topic,
         nodeId,
         sensor,
@@ -408,7 +434,7 @@ export class MqttService {
     }
 
     const normalizedSensor =
-      this.mqttSensorPayloadAdapterService.normalizeSensorKey(sensor);
+      this.sensorPayloadAdapterService.normalizeSensorKey(sensor);
 
     if (reading[normalizedSensor] !== undefined) {
       return reading;
@@ -432,7 +458,7 @@ export class MqttService {
     topic: string,
   ): Promise<void> {
     const eventChainingSensor =
-      this.mqttSensorPayloadAdapterService.getEventChainingSensorKey(sensor);
+      this.sensorPayloadAdapterService.getEventChainingSensorKey(sensor);
 
     if (!eventChainingSensor) {
       return;
@@ -442,7 +468,7 @@ export class MqttService {
     latestValues[eventChainingSensor] = value;
     this.latestSensorByNode.set(nodeId, latestValues);
 
-    this.debugLog('[MQTT] Bridge cache updated', {
+    this.debugLog('[INGEST] Bridge cache updated', {
       nodeId,
       sensor,
       eventChainingSensor,
@@ -453,7 +479,7 @@ export class MqttService {
       latestValues.moisture === undefined ||
       latestValues.light === undefined
     ) {
-      this.debugLog('[MQTT] Waiting for both moisture and light', {
+      this.debugLog('[INGEST] Waiting for both moisture and light', {
         nodeId,
         latestValues,
       });
@@ -464,7 +490,7 @@ export class MqttService {
     this.latestSensorByNode.delete(nodeId);
 
     try {
-      this.debugLog('[MQTT] Bridging to event-chaining', {
+      this.debugLog('[INGEST] Bridging to event-chaining', {
         nodeId,
         moisture,
         light,
@@ -475,19 +501,19 @@ export class MqttService {
         moisture,
         light,
       });
-      this.debugLog('[MQTT] Event-chaining processed successfully', {
+      this.debugLog('[INGEST] Event-chaining processed successfully', {
         nodeId,
       });
     } catch (error) {
       const reason =
         error instanceof Error ? error.message : 'Unknown error while bridging';
-      this.debugLog('[MQTT] Event-chaining bridge failed', {
+      this.debugLog('[INGEST] Event-chaining bridge failed', {
         nodeId,
         reason,
       });
       await this.writeSystemLog(
         'error',
-        `Failed to bridge MQTT sensor payload to event chaining: ${reason}`,
+        `Failed to bridge device sensor payload to event chaining: ${reason}`,
         topic,
         {
           nodeId,
@@ -499,7 +525,7 @@ export class MqttService {
   }
 
   private debugLog(message: string, payload?: unknown): void {
-    if (!this.mqttDebug) {
+    if (!this.ingestDebug) {
       return;
     }
 

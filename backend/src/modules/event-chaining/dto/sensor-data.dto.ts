@@ -8,7 +8,8 @@ export class SensorDataDto {
 
   @ApiPropertyOptional({
     example: 'yolofarm/node1/sensors/soil_moisture',
-    description: 'MQTT topic nguồn (nếu dữ liệu đi từ MQTT bridge)',
+    description:
+      'Nguồn dữ liệu cảm biến, ví dụ webtransport/node_01/sensors/light',
   })
   @IsOptional()
   @IsString()

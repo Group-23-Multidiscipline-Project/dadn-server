@@ -11,10 +11,12 @@ import { EventChainingService } from './event-chaining.service';
 import { EventChainingController } from './event-chaining.controller';
 import { EventChainingGateway } from './event-chaining.gateway';
 import { ConfigModule } from '../config/config.module';
+import { DeviceTransportModule } from '../device-transport/device-transport.module';
 
 @Module({
   imports: [
     ConfigModule,
+    DeviceTransportModule,
     EventBusModule,
     SystemLogsModule,
     MongooseModule.forFeature([

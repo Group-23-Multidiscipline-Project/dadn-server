@@ -1,10 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 
-export type MqttSystemLogDocument = HydratedDocument<MqttSystemLog>;
+export type DeviceSystemLogDocument = HydratedDocument<DeviceSystemLog>;
 
-@Schema({ collection: 'mqtt_system_logs', versionKey: false })
-export class MqttSystemLog {
+@Schema({ collection: 'device_system_logs', versionKey: false })
+export class DeviceSystemLog {
   @Prop({ required: true })
   level: 'debug' | 'info' | 'warn' | 'error';
 
@@ -21,7 +21,8 @@ export class MqttSystemLog {
   timestamp: Date;
 }
 
-export const MqttSystemLogSchema = SchemaFactory.createForClass(MqttSystemLog);
+export const DeviceSystemLogSchema =
+  SchemaFactory.createForClass(DeviceSystemLog);
 
-MqttSystemLogSchema.index({ timestamp: -1 });
-MqttSystemLogSchema.index({ level: 1, timestamp: -1 });
+DeviceSystemLogSchema.index({ timestamp: -1 });
+DeviceSystemLogSchema.index({ level: 1, timestamp: -1 });

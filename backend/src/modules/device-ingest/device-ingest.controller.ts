@@ -1,28 +1,14 @@
 import { Controller, Get, LOG_LEVELS, Query } from '@nestjs/common';
-import {
-  Ctx,
-  MessagePattern,
-  MqttContext,
-  Payload,
-} from '@nestjs/microservices';
 import { IrrigationStatusQueryDto } from './dto/irrigation-status-query.dto';
 import { SensorHistoryQueryDto } from './dto/sensor-history-query.dto';
 import { SystemLogQueryDto } from './dto/system-log-query.dto';
-import { MqttService } from './mqtt.service';
+import { DeviceIngestService } from './device-ingest.service';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 
-@ApiTags('mqtt')
-@Controller('mqtt')
-export class MqttController {
-  constructor(private readonly mqttService: MqttService) {}
-
-  @MessagePattern('#')
-  async handleIncomingMessage(
-    @Payload() payload: unknown,
-    @Ctx() context: MqttContext,
-  ): Promise<void> {
-    await this.mqttService.handleIncomingMessage(payload, context);
-  }
+@ApiTags('device-ingest')
+@Controller('device')
+export class DeviceIngestController {
+  constructor(private readonly deviceIngestService: DeviceIngestService) {}
 
   @Get('sensors/history')
   @ApiOperation({ summary: 'Get sensor history' })
@@ -30,7 +16,7 @@ export class MqttController {
   @ApiQuery({ name: 'sensor', required: false, type: String })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 10 })
   getSensorHistory(@Query() query: SensorHistoryQueryDto) {
-    return this.mqttService.getSensorHistory(query);
+    return this.deviceIngestService.getSensorHistory(query);
   }
 
   @Get('irrigation/status')
@@ -38,7 +24,7 @@ export class MqttController {
   @ApiQuery({ name: 'nodeId', required: false, type: String })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 10 })
   getIrrigationStatus(@Query() query: IrrigationStatusQueryDto) {
-    return this.mqttService.getIrrigationStatus(query);
+    return this.deviceIngestService.getIrrigationStatus(query);
   }
 
   @Get('system/logs')
@@ -50,6 +36,6 @@ export class MqttController {
   })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 10 })
   getSystemLogs(@Query() query: SystemLogQueryDto) {
-    return this.mqttService.getSystemLogs(query);
+    return this.deviceIngestService.getSystemLogs(query);
   }
 }

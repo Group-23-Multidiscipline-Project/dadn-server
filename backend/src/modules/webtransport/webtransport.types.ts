@@ -1,23 +1,24 @@
 export interface WebTransportTelemetryMessage {
-  type: 'telemetry';
-  deviceId?: string;
-  moisture?: number;
-  soilMoisture?: number;
-  light?: number;
-  timestamp?: string;
+  nodeId: string;
+  seq: number;
+  soilMoisture: number;
+  light: number;
+  temperature?: number;
+  humidity?: number;
+  timestampUnixMs: number;
 }
 
 export interface WebTransportAckMessage {
-  type: 'ack' | 'status';
-  deviceId?: string;
-  state?: string;
-  status?: string;
-  timestamp?: string;
+  nodeId: string;
+  commandId: string;
+  success: boolean;
+  state: string;
+  timestampUnixMs: number;
 }
 
 export interface WebTransportStateSyncRequest {
-  type: 'state_sync';
-  deviceId?: string;
-  lastSeenSeq?: number;
-  lastCommandId?: string;
+  nodeId: string;
+  lastSeenSeq: number;
+  lastCommandId: string;
+  timestampUnixMs: number;
 }

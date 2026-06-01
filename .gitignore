@@ -1,0 +1,8 @@
+.DS_Store
+
+# Local reference documents and generated package artifacts outside backend
+/DADN_patent_v2*.docx
+/package-lock.json
+
+# Accidental local shell artifacts
+/backend/-p/

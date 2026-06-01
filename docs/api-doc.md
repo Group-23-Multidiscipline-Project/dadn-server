@@ -1,13 +1,14 @@
 # DADN API: WebTransport, Event Chaining, Dashboard
 
-Backend dùng REST cho dashboard và WebTransport cho kênh thiết bị.
+Backend dùng REST cho dashboard và WebTransport/HTTP/3 cho kênh thiết bị.
 
 ## Device Transport
 
-- Edge Gateway kết nối tới `https://<host>:4433/iot?deviceId=node_01`.
-- Telemetry đi qua HTTP/3 datagram.
-- Command, ACK, heartbeat, state sync đi qua bidirectional stream.
-- Edge Gateway kết nối trực tiếp tới backend.
+- Edge Gateway kết nối tới `https://<host>:4433/iot?nodeId=node_01`.
+- Telemetry đi qua HTTP/3 Datagram.
+- Command, ACK, heartbeat và StateSync đi qua reliable bidirectional stream.
+- Payload giữa Edge Gateway và Backend là Protobuf `IoTMessage`.
+- Edge Gateway kết nối trực tiếp tới Backend, không qua message broker.
 
 ## REST APIs
 
@@ -41,9 +42,10 @@ GET /event-logs?deviceId=node_01&limit=50
 
 ```bash
 cd backend
-pnpm webtransport:cert
-WEBTRANSPORT_ENABLED=true pnpm start:dev
-pnpm start:wt:client
+pnpm install
+pnpm run webtransport:cert
+WEBTRANSPORT_ENABLED=true pnpm run start:dev
+pnpm run start:edge
 ```
 
 Verify:

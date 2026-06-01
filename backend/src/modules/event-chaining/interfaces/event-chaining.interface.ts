@@ -5,6 +5,7 @@ export interface SensorDataPayload {
   topic?: string;
   moisture: number;
   light: number;
+  seq?: number;
 }
 
 export interface ConfirmWateringPayload {

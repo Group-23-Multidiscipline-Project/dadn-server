@@ -34,7 +34,7 @@ export class EventChainingGateway {
       return;
     }
 
-    if (payload.state === ChainState.MONITOR) {
+    if (payload.state === ChainState.MONITORING) {
       this.server.emit('monitoring', payload);
     }
   }

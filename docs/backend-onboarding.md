@@ -17,32 +17,38 @@ WEBTRANSPORT_HOST=0.0.0.0
 WEBTRANSPORT_PORT=4433
 WEBTRANSPORT_CERT_PATH=./certs/localhost.crt
 WEBTRANSPORT_KEY_PATH=./certs/localhost.key
+NODE_ID=node_01
+SERIAL_PORT=COM3
+SERIAL_BAUD_RATE=115200
+WEBTRANSPORT_URL=https://127.0.0.1:4433/iot?nodeId=node_01
 ```
 
-## Local certificate
+## Local Certificate
 
 ```bash
-pnpm webtransport:cert
+pnpm run webtransport:cert
 ```
 
-## Run
+## Run Backend
 
 ```bash
-pnpm start:dev
+pnpm run start:dev
 ```
 
-The Nest REST API listens on `3000`. The WebTransport HTTP/3 listener runs in
-the same Nest process on UDP/TCP port `4433`.
+The Nest REST API listens on `3000`. The WebTransport HTTP/3 listener runs in the same Nest process on UDP/TCP port `4433`.
 
-## Mock Edge Gateway
+## Run Edge Gateway
 
 ```bash
-pnpm start:wt:client
+pnpm run start:edge
 ```
 
-The mock client simulates an Edge Gateway:
+The Edge Gateway:
 
-- opens a WebTransport session;
-- sends telemetry datagrams;
-- receives control commands over bidirectional streams;
-- replies with ACK streams.
+- opens a Serial connection to ESP32;
+- opens a WebTransport HTTP/3 session to Backend;
+- sends ESP32 telemetry as Protobuf `IoTMessage` over Datagram;
+- receives Protobuf control commands over reliable bidirectional streams;
+- forwards commands to ESP32 as JSON lines over Serial;
+- forwards ESP32 ACKs back to Backend over reliable bidirectional streams;
+- sends `StateSyncRequest` immediately after reconnect before unlocking telemetry.

@@ -2,54 +2,47 @@
 
 ## Tổng quan Event Chaining
 
-Event chaining là **sequential decision-making process** với 3 trạng thái tuần tự bắt buộc: **MONITOR → WATERING → RECOVER**, được thiết kế để xử lý sensor recovery time trong smart agriculture.
+Event chaining là sequential decision-making process với 3 trạng thái tuần tự bắt buộc: `MONITORING -> WATERING -> RECOVERY`, được thiết kế để xử lý sensor recovery time trong smart agriculture.
 
-- MONITOR: nhận sensor data định kỳ, kiểm tra điều kiện kích hoạt tưới.
-- WATERING: bơm chạy 5 phút.
-- RECOVER: chờ 2 phút để sensor ổn định trước khi quay lại MONITOR.
+- `MONITORING`: nhận sensor data định kỳ, kiểm tra điều kiện kích hoạt tưới.
+- `WATERING`: bơm chạy 300 giây.
+- `RECOVERY`: chờ 120 giây để sensor ổn định trước khi quay lại `MONITORING`.
 
-## Backend Logic (NestJS)
+## Backend Logic
 
-- Endpoint hardware:
-  - `POST /sensor-data`
-  - `POST /sensor-data/confirm`
 - State lưu theo `deviceId` trong collection `device_states`.
 - Log chuỗi trạng thái trong collection `event_logs`.
-- Realtime FE qua WebSocket namespace `/events` với các event:
-  - `state_change`
-  - `event_update`
-  - `pump_stopped`
-  - `monitoring`
+- Realtime frontend qua WebSocket namespace `/events`.
+- WebTransport HTTP/3 nhận telemetry qua Datagram và control/event qua reliable bidirectional stream.
+- StateSync dùng `nodeId`, `lastSeenSeq`, `lastCommandId` và trả về `StateSnapshot` có `remainingSeconds`, `latestCommandId`.
 
 ## Database Collections
 
 ### `device_states`
 
-- `deviceId`: định danh thiết bị (unique)
-- `state`: `MONITOR | WATERING | RECOVER`
-- `stateStartedAt`: thời điểm bắt đầu state hiện tại
-- `wateringEndsAt`: mốc kết thúc WATERING
-- `recoverEndsAt`: mốc kết thúc RECOVER
-- `updatedAt`
+- `deviceId`: định danh thiết bị, unique.
+- `state`: `MONITORING | WATERING | RECOVERY`.
+- `stateStartedAt`: thời điểm bắt đầu state hiện tại.
+- `wateringEndsAt`: mốc kết thúc WATERING.
+- `recoverEndsAt`: mốc kết thúc RECOVERY.
+- `latestCommandId`: command mới nhất Backend đã cấp phát.
+- `lastTelemetrySeq`: telemetry sequence mới nhất Backend đã xử lý.
+- `updatedAt`: thời điểm cập nhật.
 
 ### `event_logs`
 
-- `deviceId`
-- `humidity`
-- `light`
-- `state`
-- `action`
-- `timestamp`
-- `metadata` (traceId, trigger, duration, ...)
+- `deviceId`.
+- `humidity`.
+- `light`.
+- `state`.
+- `action`.
+- `timestamp`.
+- `metadata`: `traceId`, `trigger`, `durationSeconds`, `telemetrySeq`.
 
 ## Key Characteristics
 
-✅ **Sequential**: Bắt buộc `MONITOR → WATERING → RECOVER`.
-
-✅ **Recovery Time**: 2 phút chờ sensor ổn định.
-
-✅ **State Persistence**: DB tracking theo `deviceId`.
-
-✅ **Realtime**: WebSocket notify FE tức thời.
-
-✅ **Fault Tolerant**: Hardware có timer backup, backend vẫn enforce state duration.
+- Sequential: bắt buộc `MONITORING -> WATERING -> RECOVERY -> MONITORING`.
+- Rule: chuyển `MONITORING -> WATERING` khi `moisture < 20` và `light > 500`.
+- Recovery time: 120 giây chờ sensor ổn định.
+- State persistence: DB tracking theo `deviceId`.
+- Fault tolerant: Backend enforce duration, ESP32 có timer backup, Edge Gateway dùng StateSync sau reconnect.

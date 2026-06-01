@@ -17,7 +17,7 @@ import { WebTransportModule } from './modules/webtransport/webtransport.module';
         return {
           uri:
             configService.databaseConfig?.mongoUri ??
-            'mongodb://localhost:27017/yolofarm',
+            'mongodb://127.0.0.1:27017/dadn',
         };
       },
     }),

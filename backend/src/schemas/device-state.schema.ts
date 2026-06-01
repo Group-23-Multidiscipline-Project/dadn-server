@@ -2,9 +2,9 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 
 export enum ChainState {
-  MONITOR = 'MONITOR',
+  MONITORING = 'MONITORING',
   WATERING = 'WATERING',
-  RECOVER = 'RECOVER',
+  RECOVERY = 'RECOVERY',
 }
 
 export type DeviceStateDocument = DeviceState & Document;
@@ -20,7 +20,7 @@ export class DeviceState {
   @Prop({
     type: String,
     enum: Object.values(ChainState),
-    default: ChainState.MONITOR,
+    default: ChainState.MONITORING,
     required: true,
   })
   state: ChainState;
@@ -33,6 +33,12 @@ export class DeviceState {
 
   @Prop({ type: Date })
   recoverEndsAt?: Date;
+
+  @Prop({ type: String })
+  latestCommandId?: string;
+
+  @Prop({ type: Number, default: 0 })
+  lastTelemetrySeq?: number;
 
   updatedAt: Date;
 }

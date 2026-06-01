@@ -1,4 +1,4 @@
-import { Injectable, Logger, LogLevel } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { IrrigationStatusQueryDto } from './dto/irrigation-status-query.dto';
@@ -28,6 +28,8 @@ import { SensorPayloadAdapterService } from './sensor-payload-adapter.service';
 import { IrrigationPayloadDto } from './dto/irrigation.dto';
 import { ConfirmPayloadDto } from './dto/confirm-watered.dto';
 
+type DeviceSystemLogLevel = 'debug' | 'info' | 'warn' | 'error';
+
 @Injectable()
 export class DeviceIngestService {
   private readonly logger = new Logger(DeviceIngestService.name);
@@ -43,7 +45,7 @@ export class DeviceIngestService {
     (process.env.DEVICE_INGEST_DEBUG ?? 'true') === 'true';
   private readonly latestSensorByNode = new Map<
     string,
-    { moisture?: number; light?: number }
+    { moisture?: number; light?: number; seq?: number }
   >();
 
   constructor(
@@ -64,9 +66,12 @@ export class DeviceIngestService {
 
   async handleTransportTelemetry(payload: {
     deviceId: string;
+    seq?: number;
     moisture?: number;
     soilMoisture?: number;
     light?: number;
+    temperature?: number;
+    humidity?: number;
     timestamp?: string;
   }): Promise<void> {
     const timestamp = payload.timestamp ?? new Date().toISOString();
@@ -76,27 +81,40 @@ export class DeviceIngestService {
     if (moisture !== null) {
       await this.handleSensorTopic(
         `webtransport/${payload.deviceId}/sensors/soil_moisture`,
-        { value: moisture, timestamp },
+        { value: moisture, timestamp, seq: payload.seq },
       );
     }
 
     if (light !== null) {
       await this.handleSensorTopic(
         `webtransport/${payload.deviceId}/sensors/light`,
-        { value: light, timestamp },
+        { value: light, timestamp, seq: payload.seq },
       );
     }
   }
 
   async handleTransportAck(payload: {
     deviceId: string;
+    commandId?: string;
+    success?: boolean;
     state?: string;
     status?: string;
   }): Promise<void> {
-    await this.eventChainingService.confirmWatering({
-      deviceId: payload.deviceId,
-      state: payload.state ?? payload.status ?? 'WATERING done',
-    });
+    if (payload.success === false) {
+      await this.writeSystemLog(
+        'warn',
+        `Device command ACK reported failure: ${payload.commandId ?? 'unknown'}`,
+        `webtransport/${payload.deviceId}/control/ack`,
+      );
+      return;
+    }
+
+    const state = payload.state ?? payload.status ?? 'ACK';
+    await this.writeSystemLog(
+      'info',
+      `Device command ACK received: ${payload.commandId ?? 'unknown'} (${state})`,
+      `webtransport/${payload.deviceId}/control/ack`,
+    );
   }
 
   async getSensorHistory(query: SensorHistoryQueryDto) {
@@ -267,6 +285,7 @@ export class DeviceIngestService {
       normalizedSensor,
       value,
       topic,
+      coerceNumber(normalizedPayload.seq) ?? undefined,
     );
   }
 
@@ -395,7 +414,7 @@ export class DeviceIngestService {
   }
 
   private async writeSystemLog(
-    level: LogLevel,
+    level: DeviceSystemLogLevel,
     message: string,
     topic?: string,
     payload?: Record<string, unknown>,
@@ -456,6 +475,7 @@ export class DeviceIngestService {
     sensor: string,
     value: number,
     topic: string,
+    seq?: number,
   ): Promise<void> {
     const eventChainingSensor =
       this.sensorPayloadAdapterService.getEventChainingSensorKey(sensor);
@@ -466,6 +486,7 @@ export class DeviceIngestService {
 
     const latestValues = this.latestSensorByNode.get(nodeId) ?? {};
     latestValues[eventChainingSensor] = value;
+    latestValues.seq = Math.max(latestValues.seq ?? 0, seq ?? 0);
     this.latestSensorByNode.set(nodeId, latestValues);
 
     this.debugLog('[INGEST] Bridge cache updated', {
@@ -487,6 +508,7 @@ export class DeviceIngestService {
     }
 
     const { moisture, light } = latestValues;
+    const telemetrySeq = latestValues.seq;
     this.latestSensorByNode.delete(nodeId);
 
     try {
@@ -500,6 +522,7 @@ export class DeviceIngestService {
         topic,
         moisture,
         light,
+        seq: telemetrySeq,
       });
       this.debugLog('[INGEST] Event-chaining processed successfully', {
         nodeId,

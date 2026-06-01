@@ -1,0 +1,6 @@
+allowBuilds:
+  '@fails-components/webtransport-transport-http3-quiche': true
+  '@nestjs/core': true
+  '@scarf/scarf': true
+  '@serialport/bindings-cpp': true
+  unrs-resolver: true

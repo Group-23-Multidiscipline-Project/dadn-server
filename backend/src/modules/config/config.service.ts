@@ -20,13 +20,13 @@ export class ConfigService {
 
   get databaseConfig() {
     return {
-      mongoUri: this.get('MONGO_URI'),
+      mongoUri: this.get('MONGO_URI') ?? 'mongodb://127.0.0.1:27017/dadn',
     };
   }
 
   get webTransport() {
     return {
-      enabled: this.get('WEBTRANSPORT_ENABLED') ?? false,
+      enabled: this.get('WEBTRANSPORT_ENABLED') ?? true,
       host: this.get('WEBTRANSPORT_HOST') ?? '0.0.0.0',
       port: this.get('WEBTRANSPORT_PORT') ?? 4433,
       certPath: this.get('WEBTRANSPORT_CERT_PATH') ?? './certs/localhost.crt',

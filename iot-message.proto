@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package dadn.iot;
+
+message IoTMessage {
+  string node_id = 1;
+  uint64 timestamp_unix_ms = 2;
+
+  oneof payload {
+    Telemetry telemetry = 10;
+    Command command = 11;
+    Ack ack = 12;
+    Heartbeat heartbeat = 13;
+    StateSyncRequest state_sync_request = 14;
+    StateSnapshot state_snapshot = 15;
+  }
+}
+
+message Telemetry {
+  uint64 seq = 1;
+  float soil_moisture = 2;
+  float light = 3;
+  float temperature = 4;
+  float humidity = 5;
+}
+
+message Command {
+  string command_id = 1;
+  string action = 2;
+  uint32 duration_sec = 3;
+}
+
+message Ack {
+  string command_id = 1;
+  bool success = 2;
+  string state = 3;
+}
+
+message Heartbeat {}
+
+message StateSyncRequest {
+  uint64 last_seen_seq = 1;
+  string last_command_id = 2;
+}
+
+message StateSnapshot {
+  string state = 1;
+  uint32 remaining_seconds = 2;
+  string latest_command_id = 3;
+}

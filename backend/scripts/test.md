@@ -1,4 +1,4 @@
-# WebTransport Test Flow
+# WebTransport Edge Gateway Test Flow
 
 ## 1. Install and build
 
@@ -10,13 +10,13 @@ pnpm build
 ## 2. Generate local TLS certificate
 
 ```bash
-pnpm webtransport:cert
+pnpm run webtransport:cert
 ```
 
 ## 3. Start NestJS + WebTransport server
 
 ```bash
-WEBTRANSPORT_ENABLED=true pnpm start:dev
+WEBTRANSPORT_ENABLED=true pnpm run start:dev
 ```
 
 Expected logs:
@@ -25,18 +25,19 @@ Expected logs:
 WebTransport server listening on 0.0.0.0:4433
 ```
 
-## 4. Start mock Edge Gateway client
+## 4. Start real Edge Gateway
 
 ```bash
-pnpm start:wt:client
+NODE_ID=node_01 SERIAL_PORT=COM3 SERIAL_BAUD_RATE=115200 pnpm run start:edge
 ```
 
-Expected client behavior:
+Expected gateway behavior:
 
-- Connects to `https://127.0.0.1:4433/iot?deviceId=node_01`.
-- Sends simulated telemetry datagrams every 2 seconds.
-- Listens for reliable bidirectional stream commands.
-- Replies with ACK over a reliable bidirectional stream.
+- connects to `https://127.0.0.1:4433/iot?nodeId=node_01`;
+- sends `StateSyncRequest` first;
+- forwards ESP32 telemetry JSON lines to WebTransport Datagram as Protobuf;
+- forwards Backend command streams to ESP32 JSON lines;
+- forwards ESP32 ACK JSON lines to Backend reliable streams.
 
 ## 5. Verify REST state/history
 
@@ -46,21 +47,17 @@ curl "http://localhost:3000/state/node_01"
 curl "http://localhost:3000/event-logs?deviceId=node_01&limit=20"
 ```
 
-## 6. Trigger watering path with simulated data
+## 6. Trigger watering path
 
-The mock client sends random telemetry. To force the automatic watering rule,
-temporarily change `scripts/webtransport-client.mjs` telemetry values to:
+Use the physical sensors:
 
-```js
-moisture: 10,
-light: 80,
-```
+- make soil moisture lower than `20`;
+- make light higher than `500`.
 
-Then restart the client. Backend should transition through:
+Backend should transition through:
 
 ```txt
-MONITOR -> WATERING -> RECOVER -> MONITOR
+MONITORING -> WATERING -> RECOVERY -> MONITORING
 ```
 
-The server sends `start_pump`, `stop_pump`, and `recover` commands over
-bidirectional streams. The mock client prints received commands and sends ACKs.
+The server sends `start_pump`, `stop_pump`, and `recover` commands over bidirectional streams. The Edge Gateway forwards them to ESP32 over Serial and ESP32 replies with ACKs containing the same `commandId`.

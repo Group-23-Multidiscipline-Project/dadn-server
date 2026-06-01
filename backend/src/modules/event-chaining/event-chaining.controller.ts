@@ -44,7 +44,7 @@ export class EventChainingController {
   @ApiQuery({
     name: 'state',
     required: false,
-    enum: ['MONITOR', 'WATERING', 'RECOVER'],
+    enum: ['MONITORING', 'WATERING', 'RECOVERY'],
   })
   @ApiQuery({ name: 'action', required: false, type: String })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 200 })

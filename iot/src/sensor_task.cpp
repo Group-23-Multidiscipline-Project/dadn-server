@@ -34,10 +34,10 @@ void TaskReadSensors(void *pvParameters) {
         }
         else if (isRecovering) {
           // Case 2: Just finished the recovery countdown
-          Serial.println("[TIMER] Đã hết thời gian recover, gửi RECOVERING done.");
+          Serial.println("[TIMER] Đã hết thời gian recovery, gửi RECOVERY done.");
           isRecovering = false;
           //publish_pump_status();
-          publish_confirm("RECOVERING done");
+          publish_confirm("RECOVERY done");
         }
       }
     }
@@ -50,7 +50,7 @@ void TaskReadSensors(void *pvParameters) {
       // Serial.printf("Data: T=%.1f, H=%.1f, S=%.1f, L=%.1f | Bơm: %s | Mode: %s\n", 
       //               currentAirTemp, currentAirHumidity, currentSoilMoisture, currentLightLevel,
       //               isPumpOn ? "ON" : "OFF",
-      //               isRecovering ? "RECOVERING" : "MANUAL");
+      //               isRecovering ? "RECOVERY" : "MANUAL");
     }
     
 

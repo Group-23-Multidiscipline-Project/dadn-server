@@ -12,5 +12,5 @@ export const CHAIN_EVENT_TYPES = [
 
 export const MONITOR_MOISTURE_THRESHOLD = 20;
 export const MONITOR_LIGHT_THRESHOLD = 500;
-export const WATERING_DURATION_MS = ms('30s');
-export const RECOVER_DURATION_MS = ms('12s');
+export const WATERING_DURATION_MS = ms('15s');
+export const RECOVER_DURATION_MS = ms('10s');

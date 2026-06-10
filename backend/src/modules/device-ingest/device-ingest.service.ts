@@ -115,6 +115,13 @@ export class DeviceIngestService {
       `Device command ACK received: ${payload.commandId ?? 'unknown'} (${state})`,
       `webtransport/${payload.deviceId}/control/ack`,
     );
+
+    if (state === 'WATERING done' || state === 'RECOVERY done') {
+      await this.eventChainingService.confirmWatering({
+        deviceId: payload.deviceId,
+        state,
+      });
+    }
   }
 
   async getSensorHistory(query: SensorHistoryQueryDto) {

@@ -86,11 +86,13 @@ type ActiveConnection = {
   datagramWriter: WritableStreamDefaultWriter<Uint8Array>;
   telemetryTimer: NodeJS.Timeout | null;
   statePollTimer: NodeJS.Timeout | null;
+  hardwareTimer: NodeJS.Timeout | null;
 };
 
 type MockScenarioId =
   | 'baseline'
   | 'demo-cycle'
+  | 'timed-cycle'
   | 'single-cycle'
   | 'persistent-trigger';
 
@@ -100,11 +102,59 @@ type ScenarioTelemetry = {
   label: string;
 };
 
+type TimedCycleStep = ScenarioTelemetry & {
+  atMs: number;
+};
+
+const timedCycleSteps: TimedCycleStep[] = [
+  {
+    atMs: 0,
+    soilMoisture: 56,
+    light: 420,
+    label: '01_SAFE_RANGE_FIRST_0S',
+  },
+  {
+    atMs: 5_000,
+    soilMoisture: 49,
+    light: 455,
+    label: '02_SAFE_RANGE_SECOND_5S',
+  },
+  {
+    atMs: 10_000,
+    soilMoisture: 16,
+    light: 720,
+    label: '03_TRIGGER_WATERING_10S',
+  },
+  {
+    atMs: 15_000,
+    soilMoisture: 47,
+    light: 480,
+    label: '04_SAFE_DURING_WATERING_15S',
+  },
+  {
+    atMs: 25_000,
+    soilMoisture: 51,
+    light: 440,
+    label: '05_SAFE_AFTER_WATERING_START_RECOVERY_25S',
+  },
+  {
+    atMs: 30_000,
+    soilMoisture: 54,
+    light: 465,
+    label: '06_SAFE_DURING_RECOVERY_30S',
+  },
+  {
+    atMs: 36_000,
+    soilMoisture: 58,
+    light: 430,
+    label: '07_SAFE_END_RECOVERY_36S',
+  },
+];
+
 const nodeId = process.env.NODE_ID ?? 'node_01';
 const webTransportUrl =
   process.env.WEBTRANSPORT_URL ?? `https://127.0.0.1:4433/iot?nodeId=${nodeId}`;
 const certPath = process.env.WEBTRANSPORT_CERT_PATH ?? './certs/localhost.crt';
-const telemetryIntervalMs = Number(process.env.MOCK_TELEMETRY_INTERVAL_MS ?? 2000);
 const triggerAfterMs = Number(process.env.MOCK_TRIGGER_AFTER_MS ?? 10000);
 const reconnectDelayMs = Number(process.env.MOCK_RECONNECT_DELAY_MS ?? 2000);
 const connectTimeoutMs = Number(process.env.MOCK_CONNECT_TIMEOUT_MS ?? 5000);
@@ -112,6 +162,10 @@ const statePollIntervalMs = Number(process.env.MOCK_STATE_POLL_INTERVAL_MS ?? 20
 const restStateUrl =
   process.env.MOCK_REST_STATE_URL ?? `http://localhost:3000/state/${nodeId}`;
 const scenarioId = resolveScenarioId(process.env.MOCK_SCENARIO);
+const telemetryIntervalMs = Number(
+  process.env.MOCK_TELEMETRY_INTERVAL_MS ??
+    (scenarioId === 'timed-cycle' ? 1000 : 2000),
+);
 
 let active: ActiveConnection | null = null;
 let nextConnectionId = 1;
@@ -122,6 +176,8 @@ let scenarioStartedAt = Date.now();
 let reconnectInProgress = false;
 let retryLoopActive = false;
 let lastPrintedBackendState = '';
+let timedCycleStepIndex = 0;
+let timedCycleCompleteLogged = false;
 type WebTransportRuntime = {
   WebTransport: new (url: string, options: unknown) => any;
   quicheLoaded: Promise<unknown>;
@@ -226,6 +282,7 @@ async function connect(): Promise<void> {
     datagramWriter,
     telemetryTimer: null,
     statePollTimer: null,
+    hardwareTimer: null,
   };
 
   telemetryUnlocked = false;
@@ -239,6 +296,13 @@ async function connect(): Promise<void> {
   telemetryUnlocked = true;
   console.log('[mock] StateSync complete -> unlock telemetry datagrams');
 
+  if (scenarioId === 'timed-cycle') {
+    scenarioStartedAt = Date.now();
+    timedCycleStepIndex = 0;
+    timedCycleCompleteLogged = false;
+  }
+
+  void sendTelemetry(connectionId);
   active.telemetryTimer = setInterval(() => {
     void sendTelemetry(connectionId);
   }, telemetryIntervalMs);
@@ -319,6 +383,10 @@ function cleanupActive(): void {
     clearInterval(connection.statePollTimer);
   }
 
+  if (connection.hardwareTimer) {
+    clearTimeout(connection.hardwareTimer);
+  }
+
   try {
     connection.transport.close?.({
       closeCode: 1000,
@@ -378,6 +446,9 @@ async function sendTelemetry(connectionId: number): Promise<void> {
 
   const elapsedMs = Date.now() - scenarioStartedAt;
   const telemetry = resolveScenarioTelemetry(elapsedMs);
+  if (!telemetry) {
+    return;
+  }
 
   lastSeenSeq += 1;
 
@@ -404,6 +475,7 @@ function resolveScenarioId(value: string | undefined): MockScenarioId {
   if (
     value === 'baseline' ||
     value === 'demo-cycle' ||
+    value === 'timed-cycle' ||
     value === 'single-cycle' ||
     value === 'persistent-trigger'
   ) {
@@ -413,13 +485,36 @@ function resolveScenarioId(value: string | undefined): MockScenarioId {
   return 'demo-cycle';
 }
 
-function resolveScenarioTelemetry(elapsedMs: number): ScenarioTelemetry {
+function resolveScenarioTelemetry(elapsedMs: number): ScenarioTelemetry | null {
   if (scenarioId === 'baseline') {
     return {
       soilMoisture: 60,
       light: 100,
       label: 'safe',
     };
+  }
+
+  if (scenarioId === 'timed-cycle') {
+    const nextStep = timedCycleSteps[timedCycleStepIndex];
+    if (nextStep && elapsedMs >= nextStep.atMs) {
+      timedCycleStepIndex += 1;
+      return nextStep;
+    }
+
+    if (
+      !nextStep &&
+      !timedCycleCompleteLogged &&
+      elapsedMs >= timedCycleSteps[timedCycleSteps.length - 1].atMs + 2_000
+    ) {
+      timedCycleCompleteLogged = true;
+      if (active?.telemetryTimer) {
+        clearInterval(active.telemetryTimer);
+        active.telemetryTimer = null;
+      }
+      console.log('[mock] timed-cycle complete -> telemetry stopped');
+    }
+
+    return null;
   }
 
   if (scenarioId === 'demo-cycle') {
@@ -549,13 +644,71 @@ async function readControlCommands(
       console.log(
         `[hardware] execute once commandId=${command.commandId} action=${command.action}`,
       );
+      scheduleHardwareCompletion(connectionId, command);
     }
 
     await sendAck(command, stream);
   }
 }
 
+function scheduleHardwareCompletion(
+  connectionId: number,
+  command: CommandPayload,
+): void {
+  if (!active || active.id !== connectionId) {
+    return;
+  }
+
+  if (active.hardwareTimer) {
+    clearTimeout(active.hardwareTimer);
+    active.hardwareTimer = null;
+  }
+
+  const completionState = resolveCompletionAckState(command.action);
+  if (!completionState || command.durationSec <= 0) {
+    return;
+  }
+
+  active.hardwareTimer = setTimeout(() => {
+    void sendDelayedCompletionAck(connectionId, command, completionState);
+  }, command.durationSec * 1000);
+
+  console.log(
+    `[hardware] scheduled completion ACK state="${completionState}" after ${command.durationSec}s`,
+  );
+}
+
+async function sendDelayedCompletionAck(
+  connectionId: number,
+  command: CommandPayload,
+  state: string,
+): Promise<void> {
+  if (!active || active.id !== connectionId) {
+    return;
+  }
+
+  active.hardwareTimer = null;
+
+  try {
+    const stream = await active.transport.createBidirectionalStream();
+    await sendAckWithState(command.commandId, state, stream);
+    console.log(
+      `[hardware] completion ACK sent commandId=${command.commandId} state="${state}"`,
+    );
+  } catch (error) {
+    console.error(
+      `[hardware] completion ACK failed commandId=${command.commandId}: ${errorMessage(error)}`,
+    );
+  }
+}
+
 async function sendAck(command: CommandPayload, stream: {
+  writable: WritableStream<Uint8Array>;
+}): Promise<void> {
+  await sendAckWithState(command.commandId, resolveAckState(command.action), stream);
+}
+
+async function sendAckWithState(commandId: string, state: string, stream: {
   writable: WritableStream<Uint8Array>;
 }): Promise<void> {
   const writer = stream.writable.getWriter();
@@ -566,14 +719,14 @@ async function sendAck(command: CommandPayload, stream: {
       timestampUnixMs: Date.now(),
       payloadType: 'ack',
       ack: {
-        commandId: command.commandId,
+        commandId,
         success: true,
-        state: resolveAckState(command.action),
+        state,
       },
     }),
   );
   await writer.close();
-  console.log(`[stream] ACK sent commandId=${command.commandId} success=true`);
+  console.log(`[stream] ACK sent commandId=${commandId} state="${state}" success=true`);
 }
 
 function resolveAckState(action: string): string {
@@ -590,6 +743,18 @@ function resolveAckState(action: string): string {
   }
 
   return 'ACK';
+}
+
+function resolveCompletionAckState(action: string): string | null {
+  if (action === 'start_pump') {
+    return 'WATERING done';
+  }
+
+  if (action === 'recover') {
+    return 'RECOVERY done';
+  }
+
+  return null;
 }
 
 async function readStream(
@@ -1063,7 +1228,7 @@ async function main(): Promise<void> {
     `[mock] scenario=${scenarioId}`,
   );
   console.log(
-    `[mock] scenarios: baseline=safe only; demo-cycle=safe -> 12s trigger -> safe observe RECOVERY; single-cycle=safe -> 40s trigger -> safe; persistent-trigger=safe -> trigger forever`,
+    `[mock] scenarios: baseline=safe only; timed-cycle=0s safe -> 5s safe changed -> 10s trigger -> 15s watering safe -> 25s recovery -> 30s recovery safe -> 36s end; demo-cycle=safe -> trigger -> safe; single-cycle=safe -> 40s trigger -> safe; persistent-trigger=safe -> trigger forever`,
   );
   console.log(`[mock] backend state poll=${restStateUrl}`);
   setupKeyboard();

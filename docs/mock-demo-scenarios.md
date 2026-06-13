@@ -6,8 +6,8 @@ This file is the recommended checklist for testing the HTTP/3 patent flow withou
 
 The backend is configured for live demo timing:
 
-- `WATERING_DURATION_MS = 30s`
-- `RECOVER_DURATION_MS = 12s`
+- `WATERING_DURATION_MS = 15s`
+- `RECOVER_DURATION_MS = 10s`
 - Trigger condition: `soilMoisture < 20` and `light > 500`
 
 The original patent timing is `300s` watering and `120s` recovery. Use the shortened timing only for classroom demonstration.
@@ -17,17 +17,28 @@ The original patent timing is `300s` watering and `120s` recovery. Use the short
 Backend terminal:
 
 ```powershell
-cd C:\Users\ADMIN\dadn-server\backend
+cd backend
 npm.cmd run webtransport:cert
 npm.cmd run start:dev
+```
+
+```bash
+pnpm run webtransport:cert
+pnpm run start:dev
 ```
 
 Mock terminal:
 
 ```powershell
-cd C:\Users\ADMIN\dadn-server\backend
-$env:MOCK_SCENARIO="demo-cycle"
+cd backend
+$env:MOCK_SCENARIO="timed-cycle"
 npm.cmd run start:mock
+```
+
+```bash
+cd backend
+export MOCK_SCENARIO="timed-cycle"
+pnpm start:mock
 ```
 
 Reset MongoDB before each scenario:
@@ -45,6 +56,11 @@ $env:MOCK_SCENARIO="baseline"
 npm.cmd run start:mock
 ```
 
+```bash
+export MOCK_SCENARIO="baseline"
+pnpm start:mock
+```
+
 Telemetry:
 
 - `moisture=60`
@@ -58,27 +74,49 @@ Expected result:
 
 Use this to prove the backend does not irrigate when thresholds are not met.
 
-## Scenario 2: demo-cycle
+## Scenario 2: timed-cycle
 
 Command:
 
 ```powershell
-$env:MOCK_SCENARIO="demo-cycle"
+$env:MOCK_SCENARIO="timed-cycle"
 npm.cmd run start:mock
 ```
 
-Telemetry phases:
+```bash
+export MOCK_SCENARIO="timed-cycle"
+pnpm start:mock
+```
 
-- `0-10s`: safe, `moisture=60`, `light=100`
-- `10-22s`: trigger window, `moisture=15`, `light=600`
-- `22s+`: safe again, `moisture=60`, `light=100`
+Telemetry timeline:
+
+| Time | Payload | Expected meaning |
+|---:|---|---|
+| `0s` | `moisture=56`, `light=420` | In safe range, does not water. |
+| `5s` | `moisture=49`, `light=455` | Still safe range, different values, does not water. |
+| `10s` | `moisture=16`, `light=720` | Trigger condition, backend starts watering. |
+| `15s` | `moisture=47`, `light=480` | Safe range during the 15s watering window. Backend stays `WATERING`. |
+| `25s` | `moisture=51`, `light=440` | Sent after watering duration ends; this advances backend to `RECOVERY`. |
+| `30s` | `moisture=54`, `light=465` | Safe range during the 10s recovery window. Backend stays `RECOVERY`. |
+| `36s` | `moisture=58`, `light=430` | Sent after recovery duration ends; this advances backend back to `MONITORING` and ends telemetry. |
+
+ACK/confirm behavior:
+
+- When mock receives `start_pump`, it ACKs immediately with `pump_on`.
+- After the 15s watering command duration, mock sends delayed completion ACK `WATERING done`.
+- Backend bridges `WATERING done` into `confirmWatering`, then moves `WATERING -> RECOVERY` and issues `recover`.
+- When mock receives `recover`, it ACKs immediately with `RECOVERY done` for command receipt compatibility.
+- After the 10s recovery command duration, mock sends delayed completion ACK `RECOVERY done`.
+- Backend bridges `RECOVERY done` into `confirmWatering`, then moves `RECOVERY -> MONITORING`.
+
+The safe telemetry during watering/recovery is kept to prove sensor data does not retrigger while the state machine is busy.
 
 Expected state sequence:
 
 ```text
 MONITORING
--> WATERING for about 30s
--> RECOVERY for about 12s
+-> WATERING for about 15s
+-> RECOVERY for about 10s
 -> MONITORING
 ```
 
@@ -102,7 +140,29 @@ Expected mock terminal logs:
 
 Use this as the main demo because it shows the state order clearly and prevents immediate re-trigger after recovery.
 
-## Scenario 3: persistent-trigger
+## Scenario 3: demo-cycle
+
+Command:
+
+```powershell
+$env:MOCK_SCENARIO="demo-cycle"
+npm.cmd run start:mock
+```
+
+```bash
+export MOCK_SCENARIO="demo-cycle"
+pnpm start:mock
+```
+
+Telemetry phases:
+
+- `0-10s`: safe, `moisture=60`, `light=100`
+- `10-22s`: trigger window, `moisture=15`, `light=600`
+- `22s+`: safe again, `moisture=60`, `light=100`
+
+This is the older loop-style demo. It is still useful for quick smoke testing, but `timed-cycle` is preferred because every send has different data.
+
+## Scenario 4: persistent-trigger
 
 Command:
 

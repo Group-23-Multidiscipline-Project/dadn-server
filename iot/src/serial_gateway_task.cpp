@@ -119,7 +119,7 @@ static void handle_control_command(const JsonDocument &doc) {
 
   if (action == "recover") {
     apply_recovery(durationSeconds);
-    publish_ack(commandId, "RECOVERY started", true);
+    publish_ack(commandId, "ACK", true);
     return;
   }
 

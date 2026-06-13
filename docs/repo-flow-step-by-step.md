@@ -242,7 +242,7 @@ Ngưỡng và thời lượng hiện tại trong code nằm ở `dadn-server/bac
 - `WATERING_DURATION_MS = ms('15s')`.
 - `RECOVER_DURATION_MS = ms('10s')`.
 
-Lưu ý: file `dadn-server/docs/event-chaining-flow.md` đang ghi WATERING 300 giây và RECOVERY 120 giây, nhưng code demo hiện tại là 15 giây và 10 giây.
+Lưu ý: timing demo hiện tại là WATERING 15 giây và RECOVERY 10 giây. Timing gốc trong patent có thể dài hơn, ví dụ WATERING 300 giây và RECOVERY 120 giây.
 
 Khi `processSensorData` chạy:
 
@@ -289,7 +289,7 @@ Khi ESP32 nhận command:
 
 1. `start_pump`: bật bơm, set timer, gửi ACK `pump_on`.
 2. `stop_pump`: tắt bơm, gửi ACK `WATERING done`.
-3. `recover`: tắt bơm, set recovery timer, gửi ACK `RECOVERY started`.
+3. `recover`: tắt bơm, set recovery timer, gửi ACK thường `ACK`; confirm nghiệp vụ chỉ gửi khi timer recovery hết.
 
 Khi timer trong firmware hết:
 
@@ -308,8 +308,10 @@ webtransport/{nodeId}/sensors/confirm
 
 Handler này gọi `EventChainingService.confirmWatering`, từ đó:
 
-- nếu đang `WATERING`, chuyển sang `RECOVERY`,
-- nếu đang `RECOVERY`, chuyển sang `MONITORING`,
+- nếu đang `WATERING` và confirm là `WATERING done`, chuyển sang `RECOVERY`,
+- nếu đang `WATERING` nhưng nhận `RECOVERY done` sớm, bỏ qua và tiếp tục `WATERING`,
+- nếu đang `RECOVERY` và confirm là `RECOVERY done`, chuyển sang `MONITORING`,
+- nếu đang `RECOVERY` nhưng nhận `WATERING done` trễ, bỏ qua và tiếp tục `RECOVERY`,
 - nếu đang `MONITORING`, không đổi state.
 
 ## 10. Backend gửi command điều khiển bơm
@@ -515,7 +517,12 @@ Luồng xử lý:
 17. Gateway forward ACK về backend.
 18. Backend nhận ACK và hoàn tất pending command.
 19. Khi timer trên ESP32 hết, ESP32 tắt bơm và gửi confirm/ACK `"WATERING done"`.
-20. Backend có thể tiếp tục chuyển sang `RECOVERY` theo confirm hoặc lần sensor/event tiếp theo tùy đường vào hiện tại.
+20. Backend chuyển `WATERING -> RECOVERY`, phát command `recover` kèm duration recovery.
+21. Thiết bị ACK ngay bằng `ACK`, giữ timer recovery.
+22. Khi timer recovery hết, thiết bị gửi confirm/ACK `"RECOVERY done"`.
+23. Backend chuyển `RECOVERY -> MONITORING`.
+
+Nếu `"WATERING done"` tới trễ sau khi backend đã vào `RECOVERY`, backend bỏ qua confirm đó và tiếp tục chờ `"RECOVERY done"` để tránh đóng RECOVERY sớm.
 
 ## 16. Flow mẫu khi backend/gateway reconnect
 

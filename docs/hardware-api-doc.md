@@ -16,18 +16,27 @@ ACK:
 {"type":"ack","nodeId":"node_01","deviceId":"node_01","commandId":"cmd-1","success":true,"state":"WATERING done","timestampMs":125000}
 ```
 
+ACK state thường gặp:
+
+- `pump_on`: thiết bị đã nhận `start_pump` và bật bơm.
+- `WATERING done`: timer tưới đã kết thúc; backend dùng confirm này để chuyển `WATERING -> RECOVERY`.
+- `ACK`: thiết bị đã nhận lệnh điều khiển không tạo confirm nghiệp vụ ngay, ví dụ `recover`.
+- `RECOVERY done`: timer recovery đã kết thúc; backend dùng confirm này để chuyển `RECOVERY -> MONITORING`.
+
 ## Serial: Edge Gateway -> Device
 
 Command:
 
 ```json
-{"type":"command","nodeId":"node_01","commandId":"cmd-1","action":"start_pump","duration_sec":300,"durationSeconds":300}
+{"type":"command","nodeId":"node_01","commandId":"cmd-1","action":"start_pump","duration_sec":15,"durationSeconds":15}
 ```
+
+Trong cấu hình demo hiện tại, `start_pump` dùng khoảng 15 giây và `recover` dùng khoảng 10 giây. Timing gốc trong patent có thể dài hơn.
 
 State snapshot:
 
 ```json
-{"type":"state_snapshot","nodeId":"node_01","state":"WATERING","remainingSeconds":120,"latestCommandId":"cmd-1"}
+{"type":"state_snapshot","nodeId":"node_01","state":"WATERING","remainingSeconds":8,"latestCommandId":"cmd-1"}
 ```
 
 ## WebTransport: Edge Gateway -> Backend

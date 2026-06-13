@@ -158,7 +158,9 @@ const certPath = process.env.WEBTRANSPORT_CERT_PATH ?? './certs/localhost.crt';
 const triggerAfterMs = Number(process.env.MOCK_TRIGGER_AFTER_MS ?? 10000);
 const reconnectDelayMs = Number(process.env.MOCK_RECONNECT_DELAY_MS ?? 2000);
 const connectTimeoutMs = Number(process.env.MOCK_CONNECT_TIMEOUT_MS ?? 5000);
-const statePollIntervalMs = Number(process.env.MOCK_STATE_POLL_INTERVAL_MS ?? 2000);
+const statePollIntervalMs = Number(
+  process.env.MOCK_STATE_POLL_INTERVAL_MS ?? 2000,
+);
 const restStateUrl =
   process.env.MOCK_REST_STATE_URL ?? `http://localhost:3000/state/${nodeId}`;
 const scenarioId = resolveScenarioId(process.env.MOCK_SCENARIO);
@@ -193,10 +195,9 @@ type WebTransportClientOptions = {
 };
 
 let webTransportModule: WebTransportRuntime | null = null;
-const nativeImport = new Function(
-  'specifier',
-  'return import(specifier)',
-) as (specifier: string) => Promise<any>;
+const nativeImport = new Function('specifier', 'return import(specifier)') as (
+  specifier: string,
+) => Promise<any>;
 
 async function loadWebTransport(): Promise<WebTransportRuntime> {
   if (!webTransportModule) {
@@ -252,17 +253,28 @@ function datagramWritableWriter(
 
 async function connect(): Promise<void> {
   const { WebTransport, quicheLoaded } = await loadWebTransport();
-  await withTimeout(quicheLoaded, connectTimeoutMs, 'QUIC runtime load timeout');
+  await withTimeout(
+    quicheLoaded,
+    connectTimeoutMs,
+    'QUIC runtime load timeout',
+  );
 
   const connectionId = nextConnectionId;
   nextConnectionId += 1;
 
-  const transport = new WebTransport(webTransportUrl, webTransportClientOptions());
+  const transport = new WebTransport(
+    webTransportUrl,
+    webTransportClientOptions(),
+  );
   transport.ready.catch(() => undefined);
   transport.closed.catch(() => undefined);
 
   try {
-    await withTimeout(transport.ready, connectTimeoutMs, 'WebTransport ready timeout');
+    await withTimeout(
+      transport.ready,
+      connectTimeoutMs,
+      'WebTransport ready timeout',
+    );
   } catch (error) {
     try {
       transport.close?.({
@@ -397,10 +409,7 @@ function cleanupActive(): void {
   }
 }
 
-async function stateSync(
-  connectionId: number,
-  transport: any,
-): Promise<void> {
+async function stateSync(connectionId: number, transport: any): Promise<void> {
   const stream = await transport.createBidirectionalStream();
   const writer = stream.writable.getWriter();
 
@@ -702,15 +711,26 @@ async function sendDelayedCompletionAck(
   }
 }
 
-async function sendAck(command: CommandPayload, stream: {
-  writable: WritableStream<Uint8Array>;
-}): Promise<void> {
-  await sendAckWithState(command.commandId, resolveAckState(command.action), stream);
+async function sendAck(
+  command: CommandPayload,
+  stream: {
+    writable: WritableStream<Uint8Array>;
+  },
+): Promise<void> {
+  await sendAckWithState(
+    command.commandId,
+    resolveAckState(command.action),
+    stream,
+  );
 }
 
-async function sendAckWithState(commandId: string, state: string, stream: {
-  writable: WritableStream<Uint8Array>;
-}): Promise<void> {
+async function sendAckWithState(
+  commandId: string,
+  state: string,
+  stream: {
+    writable: WritableStream<Uint8Array>;
+  },
+): Promise<void> {
   const writer = stream.writable.getWriter();
 
   await writer.write(
@@ -726,7 +746,9 @@ async function sendAckWithState(commandId: string, state: string, stream: {
     }),
   );
   await writer.close();
-  console.log(`[stream] ACK sent commandId=${commandId} state="${state}" success=true`);
+  console.log(
+    `[stream] ACK sent commandId=${commandId} state="${state}" success=true`,
+  );
 }
 
 function resolveAckState(action: string): string {
@@ -739,7 +761,7 @@ function resolveAckState(action: string): string {
   }
 
   if (action === 'recover') {
-    return 'RECOVERY done';
+    return 'ACK';
   }
 
   return 'ACK';
@@ -823,7 +845,9 @@ function decodeMessage(bytes: Uint8Array): IoTMessage {
     } else if (field.fieldNumber === 11 && field.wireType === 2) {
       decodedPayload = {
         payloadType: 'command',
-        command: decodeCommand(bytes.subarray(field.valueStart, field.valueEnd)),
+        command: decodeCommand(
+          bytes.subarray(field.valueStart, field.valueEnd),
+        ),
       };
     } else if (field.fieldNumber === 12 && field.wireType === 2) {
       decodedPayload = {
@@ -966,9 +990,7 @@ function decodeAck(bytes: Uint8Array): AckPayload {
   return payload;
 }
 
-function encodeStateSyncRequest(
-  payload: StateSyncRequestPayload,
-): Uint8Array {
+function encodeStateSyncRequest(payload: StateSyncRequestPayload): Uint8Array {
   return concat([
     encodeVarintField(1, BigInt(Math.max(0, payload.lastSeenSeq))),
     encodeStringField(2, payload.lastCommandId),
@@ -1218,15 +1240,15 @@ function setupKeyboard(): void {
     console.log('[mock] Commands: r = reconnect + StateSync, q = quit');
   });
 
-  console.log('[mock] Commands: r + Enter = reconnect + StateSync, q + Enter = quit');
+  console.log(
+    '[mock] Commands: r + Enter = reconnect + StateSync, q + Enter = quit',
+  );
 }
 
 async function main(): Promise<void> {
   console.log(`[mock] nodeId=${nodeId}`);
   console.log(`[mock] url=${webTransportUrl}`);
-  console.log(
-    `[mock] scenario=${scenarioId}`,
-  );
+  console.log(`[mock] scenario=${scenarioId}`);
   console.log(
     `[mock] scenarios: baseline=safe only; timed-cycle=0s safe -> 5s safe changed -> 10s trigger -> 15s watering safe -> 25s recovery -> 30s recovery safe -> 36s end; demo-cycle=safe -> trigger -> safe; single-cycle=safe -> 40s trigger -> safe; persistent-trigger=safe -> trigger forever`,
   );

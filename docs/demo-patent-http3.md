@@ -60,7 +60,9 @@ Mục tiêu:
 - Chứng minh telemetry đi qua Datagram.
 - Chứng minh state machine đúng `MONITORING -> WATERING -> RECOVERY -> MONITORING`.
 - Chứng minh ngưỡng kích hoạt là độ ẩm đất `< 20` và ánh sáng `> 500`.
-- Chứng minh WATERING 300 giây và RECOVERY 120 giây.
+- Chứng minh WATERING 15 giây và RECOVERY 10 giây trong cấu hình demo hiện tại.
+
+Ghi chú: timing gốc trong patent là WATERING 300 giây và RECOVERY 120 giây; repo hiện dùng timing rút gọn để demo nhanh.
 
 Thao tác:
 
@@ -72,10 +74,11 @@ Thao tác:
 6. Quan sát Edge Gateway in log `[datagram] telemetry seq=... moisture=... light=...`.
 7. Quan sát Backend chuyển sang `WATERING`, phát command `start_pump` qua stream.
 8. Quan sát ESP32 bật relay/máy bơm một lần và trả ACK có `commandId`.
-9. Đợi 300 giây. Backend phải chuyển hết WATERING, gửi `stop_pump`.
-10. Quan sát relay tắt, ESP32 trả ACK `WATERING done`.
-11. Backend chuyển sang `RECOVERY` trong 120 giây. Trong thời gian này telemetry từ firmware không được dùng để kích hoạt chu kỳ tưới mới.
-12. Hết 120 giây, Backend quay về `MONITORING`.
+9. Đợi khoảng 15 giây. Backend phải kết thúc WATERING khi nhận confirm `WATERING done` hoặc khi timer backend hết.
+10. Quan sát Backend chuyển sang `RECOVERY` và phát command `recover` trong khoảng 10 giây.
+11. Thiết bị/mock ACK nhận lệnh recovery bằng `ACK`; confirm `RECOVERY done` chỉ được gửi khi hết timer recovery.
+12. Trong thời gian `RECOVERY`, telemetry không được dùng để kích hoạt chu kỳ tưới mới.
+13. Hết khoảng 10 giây recovery, Backend nhận `RECOVERY done` và quay về `MONITORING`.
 
 Điểm cần nói với hội đồng:
 
@@ -104,8 +107,8 @@ Cách B: Test trực tiếp idempotency qua Serial Monitor.
 Gửi hai dòng JSON giống nhau xuống ESP32:
 
 ```json
-{"type":"command","nodeId":"node_01","commandId":"demo-dup-1","action":"start_pump","duration_sec":300,"durationSeconds":300}
-{"type":"command","nodeId":"node_01","commandId":"demo-dup-1","action":"start_pump","duration_sec":300,"durationSeconds":300}
+{"type":"command","nodeId":"node_01","commandId":"demo-dup-1","action":"start_pump","duration_sec":15,"durationSeconds":15}
+{"type":"command","nodeId":"node_01","commandId":"demo-dup-1","action":"start_pump","duration_sec":15,"durationSeconds":15}
 ```
 
 Kết quả mong đợi:
@@ -126,13 +129,13 @@ Mục tiêu:
 - Chứng minh khi kết nối HTTP/3 bị gián đoạn, Gateway tạm dừng Datagram telemetry.
 - Chứng minh sau reconnect, Gateway gửi `StateSyncRequest(nodeId,lastSeenSeq,lastCommandId)`.
 - Chứng minh Backend trả `StateSnapshot(state,remainingSeconds,latestCommandId)`.
-- Chứng minh ESP32 tiếp tục tưới phần thời gian còn lại, không reset về 300 giây.
+- Chứng minh ESP32 tiếp tục tưới phần thời gian còn lại, không reset về 15 giây trong cấu hình demo hiện tại.
 
 Thao tác:
 
 1. Chạy Backend và Edge Gateway.
 2. Kích hoạt `WATERING`.
-3. Sau khi máy bơm chạy khoảng 50 giây, rút dây mạng hoặc tắt Wi-Fi của laptop Edge Gateway.
+3. Sau khi máy bơm chạy khoảng 5 giây, rút dây mạng hoặc tắt Wi-Fi của laptop Edge Gateway.
 4. Quan sát Edge Gateway báo mất kết nối và telemetry bị khóa.
 5. Chờ khoảng 10-20 giây, sau đó cắm lại dây mạng hoặc bật Wi-Fi.
 6. Quan sát Edge Gateway kết nối lại và in:
@@ -140,9 +143,10 @@ Thao tác:
    - `snapshot applied state=WATERING remainingSeconds=...`
    - `telemetry unlocked after StateSync`
 7. Quan sát ESP32 nhận JSON `state_snapshot`, bật relay nếu snapshot là `WATERING`, đặt `remainingTime` bằng `remainingSeconds`.
-8. Nếu bị ngắt ở giây thứ 50, snapshot dự kiến còn xấp xỉ 250 giây trừ đi thời gian backend đã đếm tiếp trong lúc mất mạng.
-9. Máy bơm tiếp tục chạy phần thời gian còn lại, không khởi động lại chu kỳ 300 giây từ đầu.
+8. Nếu bị ngắt ở giây thứ 5, snapshot dự kiến còn xấp xỉ 10 giây trừ đi thời gian backend đã đếm tiếp trong lúc mất mạng.
+9. Máy bơm tiếp tục chạy phần thời gian còn lại, không khởi động lại chu kỳ 15 giây từ đầu.
 10. Hết thời gian còn lại, ESP32 tắt relay và ACK `WATERING done`; Backend chuyển `RECOVERY`.
+11. Sau recovery timer, thiết bị gửi `RECOVERY done`; Backend mới quay về `MONITORING`.
 
 Điểm cần nói với hội đồng:
 

@@ -41,6 +41,22 @@ export MOCK_SCENARIO="timed-cycle"
 pnpm start:mock
 ```
 
+```
+0s   safe telemetry -> MONITORING
+5s   safe telemetry khác -> vẫn MONITORING
+10s  trigger telemetry -> MONITORING -> WATERING, BE gửi start_pump 15s
+      mock ACK ngay: pump_on
+15s  safe telemetry trong lúc WATERING -> vẫn WATERING, còn khoảng 10s
+25s  hết watering:
+      mock gửi completion ACK: WATERING done
+      BE chuyển WATERING -> RECOVERY, gửi recover 10s
+      mock ACK ngay: ACK
+30s  safe telemetry trong lúc RECOVERY -> vẫn RECOVERY, còn khoảng 5s
+35s  mock gửi completion ACK: RECOVERY done
+      BE chuyển RECOVERY -> MONITORING
+36s  safe telemetry cuối -> vẫn MONITORING, kết thúc
+```
+
 Reset MongoDB before each scenario:
 
 ```powershell
@@ -105,9 +121,10 @@ ACK/confirm behavior:
 - When mock receives `start_pump`, it ACKs immediately with `pump_on`.
 - After the 15s watering command duration, mock sends delayed completion ACK `WATERING done`.
 - Backend bridges `WATERING done` into `confirmWatering`, then moves `WATERING -> RECOVERY` and issues `recover`.
-- When mock receives `recover`, it ACKs immediately with `RECOVERY done` for command receipt compatibility.
+- When mock receives `recover`, it ACKs immediately with generic `ACK` for command receipt compatibility.
 - After the 10s recovery command duration, mock sends delayed completion ACK `RECOVERY done`.
 - Backend bridges `RECOVERY done` into `confirmWatering`, then moves `RECOVERY -> MONITORING`.
+- If a delayed `WATERING done` arrives after the backend is already in `RECOVERY`, backend ignores it and keeps waiting for `RECOVERY done`; this prevents RECOVERY from being closed early.
 
 The safe telemetry during watering/recovery is kept to prove sensor data does not retrigger while the state machine is busy.
 

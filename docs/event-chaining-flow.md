@@ -44,5 +44,7 @@ Event chaining là sequential decision-making process với 3 trạng thái tu�
 - Sequential: bắt buộc `MONITORING -> WATERING -> RECOVERY -> MONITORING`.
 - Rule: chuyển `MONITORING -> WATERING` khi `moisture < 20` và `light > 500`.
 - Recovery time: 10 giây trong cấu hình demo hiện tại.
+- Confirm guard: `WATERING done` chỉ được dùng để chuyển `WATERING -> RECOVERY`; nếu ACK này tới trễ khi backend đã ở `RECOVERY` thì backend bỏ qua và tiếp tục chờ `RECOVERY done`.
+- `RECOVERY done` là confirm duy nhất được dùng để chuyển `RECOVERY -> MONITORING`.
 - State persistence: DB tracking theo `deviceId`.
 - Fault tolerant: Backend enforce duration, ESP32 có timer backup, Edge Gateway dùng StateSync sau reconnect.

@@ -100,7 +100,7 @@ export class EventChainingService implements OnModuleInit, OnModuleDestroy {
       payload.deviceId,
       'EventChainingService.confirmWatering',
       { confirmation: payload.state ?? 'WATERING done' },
-      (state) => this.decideFromConfirm(state),
+      (state, now) => this.decideFromConfirm(state, payload, now),
       (_, decision, traceId) => ({
         metadata: {
           traceId,
@@ -402,7 +402,11 @@ export class EventChainingService implements OnModuleInit, OnModuleDestroy {
 
   private decideFromConfirm(
     currentState: DeviceStateDocument,
+    payload: ConfirmWateringPayload,
+    now: Date,
   ): ChainDecisionResult {
+    const confirmation = payload.state ?? 'WATERING done';
+
     if (currentState.state === ChainState.MONITORING) {
       return {
         state: currentState.state,
@@ -413,11 +417,31 @@ export class EventChainingService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (currentState.state === ChainState.RECOVERY) {
+      if (confirmation !== 'RECOVERY done') {
+        return {
+          state: ChainState.RECOVERY,
+          action: 'none',
+          durationSeconds: this.calculateRemainingSeconds(currentState, now),
+          message:
+            'Bỏ qua xác nhận không thuộc RECOVERY, tiếp tục chờ sensor ổn định.',
+        };
+      }
+
       return {
         state: ChainState.MONITORING,
         action: 'none',
         durationSeconds: 0,
         message: 'Thiết bị xác nhận đã recovery xong, chuyển sang MONITORING.',
+      };
+    }
+
+    if (confirmation === 'RECOVERY done') {
+      return {
+        state: ChainState.WATERING,
+        action: 'none',
+        durationSeconds: this.calculateRemainingSeconds(currentState, now),
+        message:
+          'Bỏ qua xác nhận RECOVERY sớm khi thiết bị vẫn đang WATERING.',
       };
     }
 

@@ -14,6 +14,53 @@ The original patent timing is `300s` watering and `120s` recovery. Use the short
 
 ## Required Terminal Setup
 
+### Option A: Backend in Docker
+
+Use this option when another machine does not want to install Node/pnpm directly for the backend runtime.
+
+Backend container terminal:
+
+```bash
+cd dadn-server/backend
+docker compose up --build
+```
+
+The compose command runs:
+
+```bash
+pnpm run webtransport:cert && pnpm start:dev
+```
+
+Meaning:
+
+- `pnpm run webtransport:cert` generates `certs/localhost.crt` and `certs/localhost.key`.
+- The Nest backend reads those files through `WEBTRANSPORT_CERT_PATH` and `WEBTRANSPORT_KEY_PATH`.
+- REST API is exposed on `http://localhost:3000`.
+- WebTransport/HTTP/3 is exposed on `https://127.0.0.1:4433` through Docker port `4433/udp`.
+
+Mock terminal on the host machine:
+
+```bash
+cd dadn-server/backend
+pnpm install
+MOCK_SCENARIO=timed-cycle pnpm start:mock
+```
+
+The mock reads the same generated certificate from `./certs/localhost.crt`, prints its SHA-256 fingerprint, then connects to:
+
+```text
+https://127.0.0.1:4433/iot?nodeId=node_01
+```
+
+If the mock cannot connect, check these first:
+
+- Docker compose maps `4433:4433/udp`.
+- `.env` has `WEBTRANSPORT_HOST=0.0.0.0`.
+- `.env` uses `WEBTRANSPORT_CERT_PATH=./certs/localhost.crt` and `WEBTRANSPORT_KEY_PATH=./certs/localhost.key`.
+- MongoDB is reachable from the backend container.
+
+### Option B: Backend directly on host
+
 Backend terminal:
 
 ```powershell
@@ -41,6 +88,59 @@ export MOCK_SCENARIO="timed-cycle"
 pnpm start:mock
 ```
 
+## Test Each Scenario
+
+Recommended order for a clean presentation:
+
+1. Start backend first.
+2. Wait until Nest prints that the HTTP server and WebTransport server are listening.
+3. Run one mock scenario in a second terminal.
+4. Observe mock logs, backend logs, frontend dashboard, and MongoDB documents.
+5. Stop the mock after the scenario completes.
+6. Reset MongoDB before the next scenario if you want `seq`, `latestCommandId`, and event logs to look clean.
+
+Run `baseline`:
+
+```bash
+cd dadn-server/backend
+MOCK_SCENARIO=baseline pnpm start:mock
+```
+
+Run `timed-cycle`:
+
+```bash
+cd dadn-server/backend
+MOCK_SCENARIO=timed-cycle pnpm start:mock
+```
+
+Run `demo-cycle`:
+
+```bash
+cd dadn-server/backend
+MOCK_SCENARIO=demo-cycle pnpm start:mock
+```
+
+Run `single-cycle`:
+
+```bash
+cd dadn-server/backend
+MOCK_SCENARIO=single-cycle pnpm start:mock
+```
+
+Run `persistent-trigger`:
+
+```bash
+cd dadn-server/backend
+MOCK_SCENARIO=persistent-trigger pnpm start:mock
+```
+
+On Windows PowerShell, set the scenario in two commands:
+
+```powershell
+$env:MOCK_SCENARIO="timed-cycle"
+npm.cmd run start:mock
+```
+
 ```
 0s   safe telemetry -> MONITORING
 5s   safe telemetry khác -> vẫn MONITORING
@@ -51,7 +151,6 @@ pnpm start:mock
       mock gửi completion ACK: WATERING done
       BE chuyển WATERING -> RECOVERY, gửi recover 10s
       mock ACK ngay: ACK
-30s  safe telemetry trong lúc RECOVERY -> vẫn RECOVERY, còn khoảng 5s
 35s  mock gửi completion ACK: RECOVERY done
       BE chuyển RECOVERY -> MONITORING
 36s  safe telemetry cuối -> vẫn MONITORING, kết thúc
@@ -113,7 +212,6 @@ Telemetry timeline:
 | `10s` | `moisture=16`, `light=720` | Trigger condition, backend starts watering. |
 | `15s` | `moisture=47`, `light=480` | Safe range during the 15s watering window. Backend stays `WATERING`. |
 | `25s` | `moisture=51`, `light=440` | Sent after watering duration ends; this advances backend to `RECOVERY`. |
-| `30s` | `moisture=54`, `light=465` | Safe range during the 10s recovery window. Backend stays `RECOVERY`. |
 | `36s` | `moisture=58`, `light=430` | Sent after recovery duration ends; this advances backend back to `MONITORING` and ends telemetry. |
 
 ACK/confirm behavior:
@@ -126,7 +224,7 @@ ACK/confirm behavior:
 - Backend bridges `RECOVERY done` into `confirmWatering`, then moves `RECOVERY -> MONITORING`.
 - If a delayed `WATERING done` arrives after the backend is already in `RECOVERY`, backend ignores it and keeps waiting for `RECOVERY done`; this prevents RECOVERY from being closed early.
 
-The safe telemetry during watering/recovery is kept to prove sensor data does not retrigger while the state machine is busy.
+The safe telemetry during watering is kept to prove sensor data does not retrigger while the pump is active. No telemetry is sent during recovery, matching the real IoT behavior.
 
 Expected state sequence:
 

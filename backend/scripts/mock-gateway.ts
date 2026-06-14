@@ -138,16 +138,10 @@ const timedCycleSteps: TimedCycleStep[] = [
     label: '05_SAFE_AFTER_WATERING_START_RECOVERY_25S',
   },
   {
-    atMs: 30_000,
-    soilMoisture: 54,
-    light: 465,
-    label: '06_SAFE_DURING_RECOVERY_30S',
-  },
-  {
     atMs: 36_000,
     soilMoisture: 58,
     light: 430,
-    label: '07_SAFE_END_RECOVERY_36S',
+    label: '06_SAFE_AFTER_RECOVERY_36S',
   },
 ];
 
@@ -1250,7 +1244,7 @@ async function main(): Promise<void> {
   console.log(`[mock] url=${webTransportUrl}`);
   console.log(`[mock] scenario=${scenarioId}`);
   console.log(
-    `[mock] scenarios: baseline=safe only; timed-cycle=0s safe -> 5s safe changed -> 10s trigger -> 15s watering safe -> 25s recovery -> 30s recovery safe -> 36s end; demo-cycle=safe -> trigger -> safe; single-cycle=safe -> 40s trigger -> safe; persistent-trigger=safe -> trigger forever`,
+    `[mock] scenarios: baseline=safe only; timed-cycle=0s safe -> 5s safe changed -> 10s trigger -> 15s watering safe -> 25s recovery -> 36s after recovery; demo-cycle=safe -> trigger -> safe; single-cycle=safe -> 40s trigger -> safe; persistent-trigger=safe -> trigger forever`,
   );
   console.log(`[mock] backend state poll=${restStateUrl}`);
   setupKeyboard();

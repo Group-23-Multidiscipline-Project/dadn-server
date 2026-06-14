@@ -5,14 +5,6 @@ import { readFileSync } from 'node:fs';
 import { ReadlineParser } from '@serialport/parser-readline';
 import { SerialPort } from 'serialport';
 
-type PayloadType =
-  | 'telemetry'
-  | 'command'
-  | 'ack'
-  | 'heartbeat'
-  | 'state_sync_request'
-  | 'state_snapshot';
-
 type TelemetryPayload = {
   seq: number;
   soilMoisture: number;

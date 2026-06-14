@@ -10,9 +10,11 @@ services:
       - /usr/src/app/node_modules
     ports:
       - '3000:3000'
+      - '4433:4433/tcp'
+      - '4433:4433/udp'
     env_file:
       - .env
-    command: pnpm start:dev
+    command: sh -c "pnpm webtransport:cert && pnpm start:dev"
     networks:
       - nestjs-network
 
